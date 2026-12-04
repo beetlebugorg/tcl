@@ -7464,6 +7464,52 @@ test expr-bug-8dd2807066-1 {Bug 8dd2807066, more elaborate} {
     expr {max(abs(-668336881543038127783364011867),0)}
 } 668336881543038127783364011867
 
+test expr-64.1 {double arithmetic: shared operand stays unchanged} {
+    set a 1.5
+    set b [expr {$a + 1.0}]
+    list $a $b [expr {($a + 1.0) * 2.0}] $a
+} {1.5 2.5 5.0 1.5}
+test expr-64.2 {double arithmetic: integer and double operands} {
+    set i 3
+    list [expr {$i / 2.0}] [expr {2.0 * $i}] [expr {$i - 0.5}] \
+	    [expr {1.5 + $i}]
+} {1.5 6.0 2.5 4.5}
+test expr-64.3 {double arithmetic: integer operand converts as before} {
+    set i 9007199254740993
+    expr {$i + 0.0}
+} 9007199254740992.0
+test expr-64.4 {double arithmetic: division by zero} ieeeFloatingPoint {
+    set x 1.0
+    list [expr {$x / 0.0}] [expr {-$x / 0.0}] [expr {$x / 0}] \
+	    [expr {1 / ($x - $x)}]
+} {Inf -Inf Inf Inf}
+test expr-64.5 {double arithmetic: overflow to Inf} ieeeFloatingPoint {
+    set x 1e308
+    list [expr {$x * 10.0}] [expr {-$x * 10}] [expr {$x + $x}] \
+	    [expr {-$x - $x}]
+} {Inf -Inf Inf -Inf}
+test expr-64.6 {double arithmetic: NaN result is an error} ieeeFloatingPoint {
+    set x Inf
+    set z 0.0
+    list [catch {expr {$x - $x}} msg] $msg $::errorCode \
+	    [catch {expr {$z / $z}} msg] $msg \
+	    [catch {expr {$x * 0}} msg] $msg
+} {1 {domain error: argument not in valid range} {ARITH DOMAIN {domain error: argument not in valid range}} 1 {domain error: argument not in valid range} 1 {domain error: argument not in valid range}}
+test expr-64.7 {double arithmetic: negative zero} ieeeFloatingPoint {
+    set z 0.0
+    list [expr {$z * -1.0}] [expr {-1 * $z}] [expr {-$z - 0}] \
+	    [expr {-$z + 0.0}] [expr {-$z / 2}]
+} {-0.0 -0.0 -0.0 0.0 -0.0}
+test expr-64.8 {double compare: negative zero and Inf} ieeeFloatingPoint {
+    set z 0.0
+    set n [expr {-$z}]
+    set x Inf
+    set y 1e308
+    list [expr {$n == $z}] [expr {$n != $z}] [expr {$n < $z}] \
+	    [expr {$n <= $z}] [expr {$x > $y}] [expr {-$x < -$y}] \
+	    [expr {$x == $y * 10}]
+} {1 0 0 1 1 1 1}
+
 # Bug e3dcab1d14 TODO: Need to work out a test case that fails
 # without tcl_precision, which has been eliminated in 9.0
 

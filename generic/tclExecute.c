@@ -6550,6 +6550,65 @@ TEBCresume(
 	     */
 	}
 
+	/*
+	 * Handle double arithmetic, and arithmetic of a Tcl_WideInt with a
+	 * double, without going out to an external function. This gives the
+	 * same result as ExecuteExtendedBinaryMathOp. A NaN result goes to
+	 * that function, which reports the error.
+	 */
+
+	if ((*pc != INST_EXPON)
+		&& ((type1 == TCL_NUMBER_DOUBLE) || (type2 == TCL_NUMBER_DOUBLE))
+		&& ((type1 == TCL_NUMBER_DOUBLE) || (type1 == TCL_NUMBER_INT))
+		&& ((type2 == TCL_NUMBER_DOUBLE) || (type2 == TCL_NUMBER_INT))) {
+	    double d1, d2, dResult;
+
+	    if (type1 == TCL_NUMBER_INT) {
+		d1 = (double) *((const Tcl_WideInt *)ptr1);
+	    } else {
+		d1 = *((const double *)ptr1);
+	    }
+	    if (type2 == TCL_NUMBER_INT) {
+		d2 = (double) *((const Tcl_WideInt *)ptr2);
+	    } else {
+		d2 = *((const double *)ptr2);
+	    }
+
+	    switch (*pc) {
+	    case INST_ADD:
+		dResult = d1 + d2;
+		break;
+	    case INST_SUB:
+		dResult = d1 - d2;
+		break;
+	    case INST_MULT:
+		dResult = d1 * d2;
+		break;
+	    default:
+#ifndef IEEE_FLOATING_POINT
+		if (d2 == 0.0) {
+		    goto overflow;
+		}
+#endif
+		dResult = d1 / d2;
+		break;
+	    }
+
+#ifndef ACCEPT_NAN
+	    if (isnan(dResult)) {
+		goto overflow;
+	    }
+#endif
+	    if (Tcl_IsShared(valuePtr)) {
+		TclNewDoubleObj(objResultPtr, dResult);
+		TRACE_APPEND_NUM_OBJ(objResultPtr);
+		NEXT_INST_F(1, 2, 1);
+	    }
+	    TclSetDoubleObj(valuePtr, dResult);
+	    TRACE_APPEND_NUM_OBJ(valuePtr);
+	    NEXT_INST_F0(1, 1);
+	}
+
     overflow:
 	objResultPtr = ExecuteExtendedBinaryMathOp(interp, *pc, &TCONST(0),
 		valuePtr, value2Ptr);
