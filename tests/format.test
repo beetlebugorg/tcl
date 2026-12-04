@@ -642,6 +642,35 @@ test format-21.5 {%d with width, precision, or '#'} {
     format "%5d|%-5d|%05d|%.3d|%+06d|%#d|%5ld|%.0d|%3d" \
 	    42 42 -42 7 3 5 -9223372036854775808 0 -2147483648
 } {   42|42   |-0042|007|+00003|0d5|-9223372036854775808|0|-2147483648}
+test format-21.6 {%f and %.Nf with no flags but '-'} {
+    format "%.2f|%f|%.0f|%8.3f|%-8.1f|%.17f|%5.2f|%.1f|" \
+	    3.14159 1.5 2.4 -1.0004 2.4 0.1 123.456 123456.789
+} {3.14|1.500000|2|  -1.000|2.4     |0.10000000000000001|123.46|123456.8|}
+test format-21.7 {%.Nf: signs, rounding, and range} {
+    format "%.2f %.2f %.2f %.2f %.2f %.0f %.3f %.1f %.1f %.2f" \
+	    2.675 1.005 0.045 -0.0 -0.001 -0.4 5e-324 -1e-300 \
+	    4503599627370496.0 1e15
+} {2.67 1.00 0.04 -0.00 -0.00 -0 0.000 -0.0 4503599627370496.0 1000000000000000.00}
+test format-21.8 {%.Nf gives the result of the C runtime, also for ties} {
+    # The '+' flag makes the C runtime format the value.
+    expr {srand(21)}
+    set bad {}
+    for {set i 0} {$i < 20000} {incr i} {
+	set n [expr {$i % 18}]
+	if {$i % 4 == 0} {
+	    # Values with few binary digits give ties at many precisions.
+	    set v [expr {(int(rand()*2000000) - 1000000) / 2.0**int(rand()*12)}]
+	} else {
+	    set v [expr {(rand() - 0.5) * 10.0**(int(rand()*26) - 9)}]
+	}
+	set a [format %.${n}f $v]
+	set b [format %+.${n}f $v]
+	if {$b ne $a && $b ne "+$a"} {
+	    lappend bad $v $n $a $b
+	}
+    }
+    set bad
+} {}
 
 # cleanup
 catch {unset a}

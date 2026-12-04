@@ -59,6 +59,8 @@ static void		ExtendUnicodeRepWithString(Tcl_Obj *objPtr,
 			    const char *bytes, Tcl_Size numBytes,
 			    Tcl_Size numAppendChars);
 static void		FillUnicodeRep(Tcl_Obj *objPtr);
+static int		FormatFixedDouble(char *buffer, double d,
+			    int precision);
 static void		FreeStringInternalRep(Tcl_Obj *objPtr);
 static void		GrowStringBuffer(Tcl_Obj *objPtr, Tcl_Size needed, int flag);
 static void		GrowUnicodeBuffer(Tcl_Obj *objPtr, Tcl_Size needed);
@@ -2561,6 +2563,34 @@ Tcl_AppendFormatToObj(
 		gotZero = 0;
 		break;
 	    }
+
+#if !defined(_WIN32) || defined(_UCRT) || (defined(_MSC_VER) && (_MSC_VER >= 1900))
+	    /*
+	     * Format %f and %.Nf with no flags but '-' through exact integer
+	     * arithmetic, and pad it here. The C runtime of these platforms
+	     * rounds %f correctly, so the result is the same. The older msvcrt
+	     * prints only 17 significant digits, so it keeps its own path.
+	     */
+
+	    if ((ch == 'f') && (!gotPrecision || (precision <= 17))
+		    && !gotHash && !gotZero && !gotSpace && !gotPlus
+		    && (width < MAX_FLOAT_SIZE)) {
+		bufLength = FormatFixedDouble(buf, d,
+			gotPrecision ? (int) precision : 6);
+		if ((bufLength >= 0) && (width > bufLength)) {
+		    int pad = (int) width - bufLength;
+
+		    if (gotMinus) {
+			memset(buf + bufLength, ' ', pad);
+		    } else {
+			memmove(buf + pad, buf, bufLength);
+			memset(buf, ' ', pad);
+		    }
+		    bufLength = (int) width;
+		}
+	    }
+#endif
+
 	    *p++ = '%';
 	    if (gotMinus) {
 		*p++ = '-';
@@ -2608,7 +2638,8 @@ Tcl_AppendFormatToObj(
 	     * result that does not fit takes the general path below.
 	     */
 
-	    if ((ch != 'A') && (length < 2 * MAX_FLOAT_SIZE)) {
+	    if ((bufLength < 0) && (ch != 'A')
+		    && (length < 2 * MAX_FLOAT_SIZE)) {
 		bufLength = TclFormatDouble(buf, sizeof(buf), spec, d);
 	    }
 	    if ((bufLength >= 0) && (bufLength < (int) sizeof(buf))) {
@@ -2731,6 +2762,136 @@ Tcl_AppendFormatToObj(
     return TCL_ERROR;
 }
 
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FormatFixedDouble --
+ *
+ *	Formats a double as printf does with the spec "%.Nf", for a precision
+ *	N from 0 to 17, through exact integer arithmetic.
+ *
+ *	The value is m * 2^-k, with an integer m below 2^53. The product
+ *	m * 10^N has at most 110 bits and is computed exactly in two 64-bit
+ *	words. Its bits from k up are the digits of the result, and its low k
+ *	bits are the exact fraction that the rounding drops. A fraction above
+ *	one half rounds up, and a fraction below one half rounds down: this is
+ *	the correctly rounded result. A fraction of exactly one half is a tie.
+ *	C runtimes round ties in different ways, so ties go back to the
+ *	caller. The sign is that of printf: a '-' for each value with the sign
+ *	bit set, also for -0.0 and for a value that rounds to zero.
+ *
+ * Results:
+ *	The number of bytes written to buffer, with no NUL, or -1 when the
+ *	caller must use the C runtime: for NaN, infinity, a tie, or a value
+ *	whose scaled result does not fit in 61 bits.
+ *
+ * Side effects:
+ *	Writes at most 21 bytes to buffer.
+ *
+ *---------------------------------------------------------------------------
+ */
+
+static int
+FormatFixedDouble(
+    char *buffer,		/* Where to store the result. */
+    double d,			/* The value to format. */
+    int precision)		/* Digits after the point: 0 to 17. */
+{
+    const Tcl_WideUInt low32 = 0xFFFFFFFF;
+    Tcl_WideUInt m, scale = 1, lo, hi, mid1, mid2, carry;
+    int exponent, shift, sticky, i, numDigits;
+    char digits[TCL_INTEGER_SPACE];
+    char *p = buffer;
+
+    if (isnan(d) || isinf(d)) {
+	return -1;
+    }
+    if (signbit(d)) {
+	*p++ = '-';
+	d = -d;
+    }
+
+    /*
+     * d = m * 2^-(shift + 1) exactly. A value of 2^52 or more is rare here
+     * and goes back to the caller.
+     */
+
+    m = (Tcl_WideUInt) ldexp(frexp(d, &exponent), 53);
+    shift = 52 - exponent;
+    if (shift < 0) {
+	return -1;
+    }
+    for (i = 0; i < precision; i++) {
+	scale *= 10;
+    }
+
+    /*
+     * hi:lo = m * scale, from the products of the 32-bit halves.
+     */
+
+    lo = (m & low32) * (scale & low32);
+    mid1 = (m >> 32) * (scale & low32);
+    mid2 = (m & low32) * (scale >> 32);
+    hi = (m >> 32) * (scale >> 32);
+    carry = (lo >> 32) + (mid1 & low32) + (mid2 & low32);
+    lo = (lo & low32) | (carry << 32);
+    hi += (mid1 >> 32) + (mid2 >> 32) + (carry >> 32);
+
+    /*
+     * Shift hi:lo right by all bits of the fraction but its first one, the
+     * half bit. The sticky flag records if any of the bits shifted out is
+     * set.
+     */
+
+    if (shift == 0) {
+	sticky = 0;
+    } else if (shift < 64) {
+	sticky = (lo & (((Tcl_WideUInt) 1 << shift) - 1)) != 0;
+	lo = (lo >> shift) | (hi << (64 - shift));
+	hi >>= shift;
+    } else if (shift < 128) {
+	sticky = (lo != 0)
+		|| ((hi & (((Tcl_WideUInt) 1 << (shift - 64)) - 1)) != 0);
+	lo = hi >> (shift - 64);
+	hi = 0;
+    } else {
+	sticky = (lo != 0) || (hi != 0);
+	lo = 0;
+	hi = 0;
+    }
+    if ((hi != 0) || ((lo >> 62) != 0)) {
+	return -1;
+    }
+    if ((lo & 1) && !sticky) {
+	return -1;
+    }
+
+    /*
+     * Round: add the half bit to the integer part.
+     */
+
+    numDigits = (int) TclFormatInt(digits,
+	    (Tcl_WideInt) ((lo >> 1) + (lo & 1)));
+    if (numDigits <= precision) {
+	*p++ = '0';
+	*p++ = '.';
+	for (i = numDigits; i < precision; i++) {
+	    *p++ = '0';
+	}
+	memcpy(p, digits, numDigits);
+	p += numDigits;
+    } else {
+	memcpy(p, digits, numDigits - precision);
+	p += numDigits - precision;
+	if (precision > 0) {
+	    *p++ = '.';
+	    memcpy(p, digits + numDigits - precision, precision);
+	    p += precision;
+	}
+    }
+    return (int) (p - buffer);
+}
+
 /*
  *---------------------------------------------------------------------------
  *
