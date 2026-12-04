@@ -6161,6 +6161,11 @@ TEBCresume(
 	    w1 = *((const Tcl_WideInt *)ptr1);
 	    w2 = *((const Tcl_WideInt *)ptr2);
 	    compare = (w1 < w2) ? MP_LT : ((w1 > w2) ? MP_GT : MP_EQ);
+	} else if ((type1 == TCL_NUMBER_DOUBLE) && (type2 == TCL_NUMBER_DOUBLE)) {
+	    double d1 = *((const double *)ptr1);
+	    double d2 = *((const double *)ptr2);
+
+	    compare = (d1 < d2) ? MP_LT : ((d1 > d2) ? MP_GT : MP_EQ);
 	} else {
 	    compare = TclCompareTwoNumbers(valuePtr, value2Ptr);
 	}
