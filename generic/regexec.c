@@ -1233,7 +1233,12 @@ citerdissect(struct vars * v,
 	    return REG_OKAY;
 	}
 
-	/* match failed to verify, so backtrack */
+	/*
+	 * The i'th sub-match failed to verify.  Every division that keeps
+	 * the first i endpoints fails too, so backtrack that sub-match and
+	 * not the last one.
+	 */
+	k = i;
 
     backtrack:
 	/*
@@ -1428,7 +1433,12 @@ creviterdissect(struct vars * v,
 	    return REG_OKAY;
 	}
 
-	/* match failed to verify, so backtrack */
+	/*
+	 * The i'th sub-match failed to verify.  Every division that keeps
+	 * the first i endpoints fails too, so backtrack that sub-match and
+	 * not the last one.
+	 */
+	k = i;
 
     backtrack:
 	/*
