@@ -2231,6 +2231,8 @@ StringMapCmd(
 	Tcl_UniChar **mapStrings;
 	Tcl_Size *mapLens;
 	int *u2lc = 0;
+	unsigned char first[32];	/* Bit (c & 0xFF) is set when a key
+					 * starts with a char c. */
 
 	/*
 	 * Precompute pointers to the Unicode string and length. This saves us
@@ -2244,14 +2246,28 @@ StringMapCmd(
 	if (nocase) {
 	    u2lc = (int *)TclStackAlloc(interp, mapElemc * sizeof(int));
 	}
+	memset(first, 0, sizeof(first));
 	for (index = 0; index < mapElemc; index++) {
 	    mapStrings[index] = Tcl_GetUnicodeFromObj(mapElemv[index],
 		    mapLens+index);
 	    if (nocase && ((index % 2) == 0)) {
 		u2lc[index/2] = Tcl_UniCharToLower(*mapStrings[index]);
 	    }
+	    if (!nocase && ((index % 2) == 0) && (mapLens[index] > 0)) {
+		int c = *mapStrings[index] & 0xFF;
+
+		first[c >> 3] |= (unsigned char) (1 << (c & 7));
+	    }
 	}
 	for (p = ustring1; ustring1 < end; ustring1++) {
+	    /*
+	     * Skip a char that starts no key, with no compare.
+	     */
+
+	    if (!nocase && !(first[(*ustring1 & 0xFF) >> 3]
+		    & (1 << (*ustring1 & 7)))) {
+		continue;
+	    }
 	    for (index = 0; index < mapElemc; index += 2) {
 		/*
 		 * Get the key string to match on.
