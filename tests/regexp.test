@@ -1292,6 +1292,18 @@ test regexp-33.1 {compile wide -nocase bracket range spanning title-case digraph
 test regexp-33.2 {narrow -nocase bracket range over title-case digraphs} {
     regexp -nocase {[\u01C4-\u01CC]} \u01C5
 } 1
+test regexp-34.1 {iteration with backref: no exponential dissect, longest-first} {
+    # Each sub-match must be an even run of x, so an odd run cannot match.
+    # The dissect step used to retry the same failed sub-matches and
+    # endpoints on each path through the string, in exponential time.
+    regexp {^(?:(x+)\1)*$} [string repeat x 41]
+} 0
+test regexp-34.2 {iteration with backref: no exponential dissect, shortest-first} {
+    regexp {^(?:(x+?)\1)*$} [string repeat x 41]
+} 0
+test regexp-34.3 {iteration with backref: captures do not change} {
+    regexp -inline {^(?:(x+)\1)*y$} xxxxxxy
+} {xxxxxxy xxx}
 
 # cleanup
 ::tcltest::cleanupTests
