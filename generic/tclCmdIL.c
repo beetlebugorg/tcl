@@ -4369,7 +4369,7 @@ Tcl_LsortObjCmd(
     Tcl_Obj *resultPtr, *cmdPtr, **listObjPtrs, *listObj, *indexPtr;
     Tcl_Size i, elmArrSize, runLength = 0, skip = 0, nextSkip = 0;
     SortElement *elementArray = NULL, *elementPtr, *runPtr = NULL;
-    int cmp;
+    int cmp, descending = 0;
     SortInfo sortInfo;		/* Information about this sort that needs to
 				 * be passed to the comparison function. */
 #   define MAXCALLOC 1024000
@@ -4774,6 +4774,8 @@ Tcl_LsortObjCmd(
 	 * sublists, so the sublists stay in the order of the list (and we
 	 * merge together sublists when we have two of the same size). With
 	 * -unique, a run holds no equal elements, as MergeLists requires.
+	 * A run in strictly descending order is reversed; it has no equal
+	 * elements, so the sort stays stable.
 	 *
 	 * In a list in random order most runs are short, and the compare
 	 * that ends a run is extra work. So after a run that ends at two
@@ -4788,7 +4790,17 @@ Tcl_LsortObjCmd(
 	} else if (i > 0) {
 	    cmp = SortCompare(&elementArray[i-1], &elementArray[i],
 		    &sortInfo);
-	    if (cmp < 0 || (cmp == 0 && !sortInfo.unique)) {
+	    if (runLength == 1) {
+		descending = (cmp > 0);
+	    }
+	    if (descending) {
+		if (cmp > 0) {
+		    elementArray[i].nextPtr = runPtr;
+		    runPtr = &elementArray[i];
+		    runLength++;
+		    continue;
+		}
+	    } else if (cmp < 0 || (cmp == 0 && !sortInfo.unique)) {
 		elementArray[i-1].nextPtr = &elementArray[i];
 		runLength++;
 		continue;
