@@ -1,0 +1,38 @@
+# A profile of one bench script with callgrind on a tclsh with symbols.
+# The job prints the functions with the most instructions, inclusive and
+# self, for the whole script.
+name: Profile
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The branch to profile
+        default: base-5002dc1
+      script:
+        description: The path of the bench script on the main branch of this fork
+        required: true
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: scripts
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          path: src
+      - name: Build
+        run: |
+          sudo apt-get install -y -q valgrind >/dev/null
+          cd src/unix && ./configure --disable-shared -q CFLAGS="-O2 -g" >/dev/null && make -j4 -s tclsh >/dev/null
+      - name: Profile
+        run: |
+          TCL_LIBRARY=$PWD/src/library valgrind --tool=callgrind --callgrind-out-file=cg.out src/unix/tclsh scripts/${{ inputs.script }}
+          echo "== self" | tee -a "$GITHUB_STEP_SUMMARY"
+          callgrind_annotate cg.out | sed -n '/^-* *$/,$p' | grep -E '^ *[0-9,]+ ' | head -30 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "== inclusive" | tee -a "$GITHUB_STEP_SUMMARY"
+          callgrind_annotate --inclusive=yes cg.out | grep -E '^ *[0-9,]+ ' | head -30 | tee -a "$GITHUB_STEP_SUMMARY"

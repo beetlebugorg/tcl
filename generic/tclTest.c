@@ -235,6 +235,7 @@ static int		StaticInitProc(Tcl_Interp *interp);
 static Tcl_ObjCmdProc2	TestasyncCmd;
 static Tcl_ObjCmdProc2	TestbumpinterpepochCmd;
 static Tcl_ObjCmdProc2	TestbytestringCmd;
+static Tcl_ObjCmdProc2	TestatexitgetenvCmd;
 static Tcl_ObjCmdProc2	TestsetbytearraylengthCmd;
 static Tcl_ObjCmdProc2	TestpurebytesobjCmd;
 static Tcl_ObjCmdProc2	TeststringbytesCmd;
@@ -603,6 +604,7 @@ Tcltest_Init(
     Tcl_CreateObjCommand2(interp, "testpurebytesobj", TestpurebytesobjCmd, NULL, NULL);
     Tcl_CreateObjCommand2(interp, "testsetbytearraylength", TestsetbytearraylengthCmd, NULL, NULL);
     Tcl_CreateObjCommand2(interp, "testbytestring", TestbytestringCmd, NULL, NULL);
+    Tcl_CreateObjCommand2(interp, "testatexitgetenv", TestatexitgetenvCmd, NULL, NULL);
     Tcl_CreateObjCommand2(interp, "teststringbytes", TeststringbytesCmd, NULL, NULL);
     Tcl_CreateObjCommand2(interp, "testwrongnumargs", TestWrongNumArgsCmd,
 	    NULL, NULL);
@@ -6416,6 +6418,70 @@ TestsetbytearraylengthCmd(
     return TCL_OK;
 }
 
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestatexitgetenvCmd --
+ *
+ *	This procedure implements the "testatexitgetenv" command. It
+ *	registers an atexit handler that writes the value of an environment
+ *	variable to stdout. The handler runs after Tcl_Finalize, as the exit
+ *	handlers of other libraries do.
+ *
+ * Results:
+ *	A standard Tcl result.
+ *
+ * Side effects:
+ *	Registers the handler. The name is kept until the process ends.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static char *atexitGetenvName = NULL;
+
+static void
+AtexitGetenv(void)
+{
+    const char *value;
+
+    if (atexitGetenvName == NULL) {
+	return;
+    }
+    value = getenv(atexitGetenvName);
+    fprintf(stdout, "atexit %s=%s\n", atexitGetenvName,
+	    value ? value : "(none)");
+    fflush(stdout);
+}
+
+static int
+TestatexitgetenvCmd(
+    TCL_UNUSED(void *),
+    Tcl_Interp *interp,		/* Current interpreter. */
+    Tcl_Size objc,		/* Number of arguments. */
+    Tcl_Obj *const objv[])	/* The argument objects. */
+{
+    const char *name;
+
+    if (objc != 2) {
+	Tcl_WrongNumArgs(interp, 1, objv, "name");
+	return TCL_ERROR;
+    }
+    if (atexitGetenvName != NULL) {
+	Tcl_SetObjResult(interp, Tcl_NewStringObj("already registered", -1));
+	return TCL_ERROR;
+    }
+    name = Tcl_GetString(objv[1]);
+
+    /* Plain malloc: Tcl_Finalize may release the memory of Tcl. */
+    atexitGetenvName = (char *) malloc(strlen(name) + 1);
+    if (atexitGetenvName == NULL) {
+	return TCL_ERROR;
+    }
+    strcpy(atexitGetenvName, name);
+    atexit(AtexitGetenv);
+    return TCL_OK;
+}
+
 /*
  *----------------------------------------------------------------------
  *
