@@ -808,14 +808,50 @@ ReplaceString(
     }
 }
 
+#ifdef PURIFY
+/*
+ *----------------------------------------------------------------------
+ *
+ * InEnviron --
+ *
+ *	Tells whether a string of the cache is still in the environ array.
+ *
+ * Results:
+ *	1 if it is, else 0.
+ *
+ * Side effects:
+ *	None.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+InEnviron(
+    const char *str)
+{
+    Tcl_Size i;
+
+    if (tenviron == NULL) {
+	return 0;
+    }
+    for (i = 0; tenviron[i] != NULL; i++) {
+	if ((const char *) tenviron[i] == str) {
+	    return 1;
+	}
+    }
+    return 0;
+}
+#endif /* PURIFY */
+
 /*
  *----------------------------------------------------------------------
  *
  * TclFinalizeEnvironment --
  *
  *	This function releases any storage allocated by this module that isn't
- *	still in use by the global environment. Any strings that are still in
- *	the environment will be leaked.
+ *	still in use by the global environment. The environ array and the
+ *	strings that are still in the environment will be leaked: code that
+ *	runs after Tcl_Finalize, such as an atexit handler, can read them.
  *
  * Results:
  *	None.
@@ -842,17 +878,25 @@ TclFinalizeEnvironment(void)
 #ifdef PURIFY
 	Tcl_Size i;
 	for (i = 0; i < env.cacheSize; i++) {
-	    Tcl_Free(env.cache[i]);
+	    if (env.cache[i] != NULL && !InEnviron(env.cache[i])) {
+		Tcl_Free(env.cache[i]);
+	    }
 	}
 #endif
 	Tcl_Free(env.cache);
 	env.cache = NULL;
 	env.cacheSize = 0;
 #ifndef USE_PUTENV
-	if ((env.ourEnviron != NULL)) {
+	/*
+	 * The C library and the exit handlers of other libraries read the
+	 * environ array after this point (getenv in an atexit handler), so
+	 * an array that is still the environment stays.
+	 */
+
+	if ((env.ourEnviron != NULL) && (env.ourEnviron != tenviron)) {
 	    Tcl_Free(env.ourEnviron);
-	    env.ourEnviron = NULL;
 	}
+	env.ourEnviron = NULL;
 	env.ourEnvironSize = 0;
 #endif
     }
