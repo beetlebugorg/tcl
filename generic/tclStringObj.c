@@ -2250,6 +2250,39 @@ Tcl_AppendFormatToObj(
 		}
 	    }
 
+	    /*
+	     * A %d with no width, precision, or '#' needs no padding and no
+	     * prefix. Format its digits on the stack and append them directly.
+	     */
+
+	    if ((ch == 'd') && !useBig && !gotHash && !gotPrecision
+		    && (width == 0)) {
+		char buf[TCL_INTEGER_SPACE + 1];
+		char *bytes = buf + 1;
+		Tcl_Size length;
+
+		if (useShort) {
+		    length = TclFormatInt(bytes, s);
+		} else if (useWide) {
+		    length = TclFormatInt(bytes, w);
+		} else {
+		    length = TclFormatInt(bytes, l);
+		}
+		if (!isNegative && (gotPlus || gotSpace)) {
+		    *--bytes = (gotPlus ? '+' : ' ');
+		    length++;
+		}
+		if (length > limit) {
+		    msg = overflow;
+		    errCode = "OVERFLOW";
+		    goto errorMsg;
+		}
+		Tcl_AppendToObj(appendObj, bytes, length);
+		limit -= length;
+		objIndex += gotSequential;
+		continue;
+	    }
+
 	    TclNewObj(segment);
 	    allocSegment = 1;
 	    segmentLimit = TCL_SIZE_MAX;
@@ -2287,20 +2320,24 @@ Tcl_AppendFormatToObj(
 	    switch (ch) {
 	    case 'd': {
 		Tcl_Size length;
-		Tcl_Obj *pure;
+		Tcl_Obj *pure = NULL;
 		const char *bytes;
+		char buf[TCL_INTEGER_SPACE];
 
 		if (useShort) {
-		    TclNewIntObj(pure, s);
+		    length = TclFormatInt(buf, s);
+		    bytes = buf;
 		} else if (useWide) {
-		    TclNewIntObj(pure, w);
+		    length = TclFormatInt(buf, w);
+		    bytes = buf;
 		} else if (useBig) {
 		    pure = Tcl_NewBignumObj(&big);
+		    Tcl_IncrRefCount(pure);
+		    bytes = TclGetStringFromObj(pure, &length);
 		} else {
-		    TclNewIntObj(pure, l);
+		    length = TclFormatInt(buf, l);
+		    bytes = buf;
 		}
-		Tcl_IncrRefCount(pure);
-		bytes = TclGetStringFromObj(pure, &length);
 
 		/*
 		 * Already did the sign above.
@@ -2344,7 +2381,9 @@ Tcl_AppendFormatToObj(
 		    goto errorMsg;
 		}
 		Tcl_AppendToObj(segment, bytes, toAppend);
-		Tcl_DecrRefCount(pure);
+		if (pure != NULL) {
+		    Tcl_DecrRefCount(pure);
+		}
 		break;
 	    }
 

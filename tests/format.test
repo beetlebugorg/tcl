@@ -634,6 +634,14 @@ test format-21.2 {long floating-point results} {
 test format-21.3 {floating-point results with position specifiers} {
     format {%2$.1f %1$.2f} 1.25 2.5
 } {2.5 1.25}
+test format-21.4 {%d with no width or precision} {
+    format "%d|%+d|% d|%i|%-d|%0d|%ld|%hd|%+d|% d|%d" \
+	    42 7 7 -3 -5 9 -9223372036854775808 70000 -4 0 0x10
+} {42|+7| 7|-3|-5|9|-9223372036854775808|4464|-4| 0|16}
+test format-21.5 {%d with width, precision, or '#'} {
+    format "%5d|%-5d|%05d|%.3d|%+06d|%#d|%5ld|%.0d|%3d" \
+	    42 42 -42 7 3 5 -9223372036854775808 0 -2147483648
+} {   42|42   |-0042|007|+00003|0d5|-9223372036854775808|0|-2147483648}
 
 # cleanup
 catch {unset a}
