@@ -1094,6 +1094,7 @@ citerdissect(struct vars * v,
 {
     struct dfa *d;
     chr	  **endpts;
+    char	   *dead;
     chr	   *limit;
     int		min_matches;
     size_t	max_matches;
@@ -1136,7 +1137,31 @@ citerdissect(struct vars * v,
     }
     if (max_matches < (size_t)min_matches)
 	max_matches = min_matches;
-    endpts = (chr **) MALLOC((max_matches + 1) * sizeof(chr *));
+
+    /*
+     * If one sub-match is enough and there is no upper bound, zero-length
+     * sub-matches are never tried, and whether the rest of the string can
+     * be matched from a sub-match endpoint does not depend on the
+     * sub-matches before it.  Then we keep one flag for each position of
+     * the string, after the endpoints in the same workspace, to remember
+     * the endpoints from which every attempt to match the rest failed.
+     * The search then does not try the rest again from such an endpoint
+     * by another path.  If the larger workspace is not available, we do
+     * without the flags.
+     */
+    dead = NULL;
+    endpts = NULL;
+    if (t->min <= 1 && t->max == DUPINF) {
+	endpts = (chr **) MALLOC((max_matches + 1) * sizeof(chr *)
+		+ (end - begin + 1));
+	if (endpts != NULL) {
+	    dead = (char *) (endpts + max_matches + 1);
+	    memset(dead, 0, end - begin + 1);
+	}
+    }
+    if (endpts == NULL) {
+	endpts = (chr **) MALLOC((max_matches + 1) * sizeof(chr *));
+    }
     if (endpts == NULL)
 	return REG_ESPACE;
     endpts[0] = begin;
@@ -1169,6 +1194,9 @@ citerdissect(struct vars * v,
 	endpts[k] = longest(v, d, endpts[k - 1], limit, (int *) NULL);
 	if (endpts[k] == NULL) {
 	    /* no match possible, so see if we can shorten previous one */
+	    if (dead != NULL) {
+		dead[endpts[k - 1] - begin] = 1;
+	    }
 	    k--;
 	    goto backtrack;
 	}
@@ -1192,6 +1220,11 @@ citerdissect(struct vars * v,
 	    if (endpts[k] == endpts[k - 1] &&
 		(k >= min_matches || min_matches - k < end - endpts[k]))
 		goto backtrack;
+
+	    /* every attempt to match the rest from this endpoint failed */
+	    if (dead != NULL && dead[endpts[k] - begin]) {
+		goto backtrack;
+	    }
 
 	    k++;
 	    limit = end;
@@ -1257,6 +1290,9 @@ citerdissect(struct vars * v,
 		}
 	    }
 	    /* can't shorten k'th sub-match any more, consider previous one */
+	    if (dead != NULL) {
+		dead[endpts[k - 1] - begin] = 1;
+	    }
 	    k--;
 	}
     }
@@ -1289,6 +1325,7 @@ creviterdissect(struct vars * v,
 {
     struct dfa *d;
     chr	  **endpts;
+    char	   *dead;
     chr	   *limit;
     int		min_matches;
     size_t	max_matches;
@@ -1329,7 +1366,31 @@ creviterdissect(struct vars * v,
 	max_matches = t->max;
     if (max_matches < (size_t)min_matches)
 	max_matches = min_matches;
-    endpts = (chr **) MALLOC((max_matches + 1) * sizeof(chr *));
+
+    /*
+     * If one sub-match is enough and there is no upper bound, zero-length
+     * sub-matches are never tried, and whether the rest of the string can
+     * be matched from a sub-match endpoint does not depend on the
+     * sub-matches before it.  Then we keep one flag for each position of
+     * the string, after the endpoints in the same workspace, to remember
+     * the endpoints from which every attempt to match the rest failed.
+     * The search then does not try the rest again from such an endpoint
+     * by another path.  If the larger workspace is not available, we do
+     * without the flags.
+     */
+    dead = NULL;
+    endpts = NULL;
+    if (t->min <= 1 && t->max == DUPINF) {
+	endpts = (chr **) MALLOC((max_matches + 1) * sizeof(chr *)
+		+ (end - begin + 1));
+	if (endpts != NULL) {
+	    dead = (char *) (endpts + max_matches + 1);
+	    memset(dead, 0, end - begin + 1);
+	}
+    }
+    if (endpts == NULL) {
+	endpts = (chr **) MALLOC((max_matches + 1) * sizeof(chr *));
+    }
     if (endpts == NULL)
 	return REG_ESPACE;
     endpts[0] = begin;
@@ -1374,6 +1435,9 @@ creviterdissect(struct vars * v,
 			     (chr **) NULL, (int *) NULL);
 	if (endpts[k] == NULL) {
 	    /* no match possible, so see if we can lengthen previous one */
+	    if (dead != NULL) {
+		dead[endpts[k - 1] - begin] = 1;
+	    }
 	    k--;
 	    goto backtrack;
 	}
@@ -1390,6 +1454,11 @@ creviterdissect(struct vars * v,
 	    if ((size_t)k >= max_matches) {
 		/* must try to lengthen some previous match */
 		k--;
+		goto backtrack;
+	    }
+
+	    /* every attempt to match the rest from this endpoint failed */
+	    if (dead != NULL && dead[endpts[k] - begin]) {
 		goto backtrack;
 	    }
 
@@ -1451,6 +1520,9 @@ creviterdissect(struct vars * v,
 		break;
 	    }
 	    /* can't lengthen k'th sub-match any more, consider previous one */
+	    if (dead != NULL) {
+		dead[endpts[k - 1] - begin] = 1;
+	    }
 	    k--;
 	}
     }
