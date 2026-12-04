@@ -4367,17 +4367,20 @@ Tcl_LsortObjCmd(
     Tcl_Size j, idx, groupOffset, length, indexc;
     Tcl_WideInt wide, groupSize;
     Tcl_Obj *resultPtr, *cmdPtr, **listObjPtrs, *listObj, *indexPtr;
-    Tcl_Size i, elmArrSize;
-    SortElement *elementArray = NULL, *elementPtr;
+    Tcl_Size i, elmArrSize, runLength = 0, skip = 0, nextSkip = 0;
+    SortElement *elementArray = NULL, *elementPtr, *runPtr = NULL;
+    int cmp;
     SortInfo sortInfo;		/* Information about this sort that needs to
 				 * be passed to the comparison function. */
 #   define MAXCALLOC 1024000
 #   define NUM_LISTS 30
+#   define MAX_SKIP 63
+#   define LONG_RUN 8
     SortElement *subList[NUM_LISTS+1];
 				/* This array holds pointers to temporary
 				 * lists built during the merge sort. Element
 				 * i of the array holds a list of length
-				 * 2**i. */
+				 * about 2**i. */
     static const char *const switches[] = {
 	"-ascii", "-command", "-decreasing", "-dictionary", "-increasing",
 	"-index", "-indices", "-integer", "-nocase", "-real", "-stride",
@@ -4686,8 +4689,8 @@ Tcl_LsortObjCmd(
 
     /*
      * Initialize the sublists. After the following loop, subList[i] will
-     * contain a sorted sublist of length 2**i. Use one extra subList at the
-     * end, always at NULL, to indicate the end of the lists.
+     * contain a sorted sublist of length about 2**i. Use one extra subList
+     * at the end, always at NULL, to indicate the end of the lists.
      */
 
     for (j=0 ; j<=NUM_LISTS ; j++) {
@@ -4765,28 +4768,62 @@ Tcl_LsortObjCmd(
 	}
 
 	/*
-	 * Merge this element in the preexisting sublists (and merge together
-	 * sublists when we have two of the same size).
+	 * Add this element to the current run of elements in order, or end
+	 * the run and merge it in the preexisting sublists. A run of length
+	 * L goes to sublist log2(L), after a merge with all shorter
+	 * sublists, so the sublists stay in the order of the list (and we
+	 * merge together sublists when we have two of the same size). With
+	 * -unique, a run holds no equal elements, as MergeLists requires.
+	 *
+	 * In a list in random order most runs are short, and the compare
+	 * that ends a run is extra work. So after a run that ends at two
+	 * elements, the next runs end at two elements with no compare; their
+	 * number doubles each time, up to MAX_SKIP, until a run of LONG_RUN
+	 * elements or more.
 	 */
 
 	elementArray[i].nextPtr = NULL;
-	elementPtr = &elementArray[i];
-	for (j=0 ; subList[j] ; j++) {
-	    elementPtr = MergeLists(subList[j], elementPtr, &sortInfo);
-	    subList[j] = NULL;
+	if (runLength == 2 && skip > 0) {
+	    skip--;
+	} else if (i > 0) {
+	    cmp = SortCompare(&elementArray[i-1], &elementArray[i],
+		    &sortInfo);
+	    if (cmp < 0 || (cmp == 0 && !sortInfo.unique)) {
+		elementArray[i-1].nextPtr = &elementArray[i];
+		runLength++;
+		continue;
+	    }
+	    if (runLength == 2) {
+		nextSkip = 2 * nextSkip + 1;
+		if (nextSkip > MAX_SKIP) {
+		    nextSkip = MAX_SKIP;
+		}
+		skip = nextSkip;
+	    } else if (runLength >= LONG_RUN) {
+		nextSkip = 0;
+	    }
 	}
-	if (j >= NUM_LISTS) {
-	    j = NUM_LISTS-1;
+	if (runPtr != NULL) {
+	    for (j=0 ; subList[j]
+		    || (j < NUM_LISTS-1 && (runLength >> j) > 1) ; j++) {
+		runPtr = MergeLists(subList[j], runPtr, &sortInfo);
+		subList[j] = NULL;
+	    }
+	    if (j >= NUM_LISTS) {
+		j = NUM_LISTS-1;
+	    }
+	    subList[j] = runPtr;
 	}
-	subList[j] = elementPtr;
+	runPtr = &elementArray[i];
+	runLength = 1;
     }
 
     /*
-     * Merge all sublists
+     * Merge the last run with all sublists
      */
 
-    elementPtr = subList[0];
-    for (j=1 ; j<NUM_LISTS ; j++) {
+    elementPtr = runPtr;
+    for (j=0 ; j<NUM_LISTS ; j++) {
 	elementPtr = MergeLists(subList[j], elementPtr, &sortInfo);
     }
 
