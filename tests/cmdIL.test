@@ -214,6 +214,99 @@ test cmdIL-2.1 {MergeSort and MergeLists procedures} -setup {
 } -cleanup {
     rename rand ""
 } -result {}
+test cmdIL-2.2 {MergeLists procedure, sorted list} -body {
+    set ::n 0
+    list [lsort -command {apply {{a b} {
+	incr ::n
+	expr {$a - $b}
+    }}} {1 2 3 4 5 6 7 8 9 10}] $::n
+} -result {{1 2 3 4 5 6 7 8 9 10} 9}
+test cmdIL-2.3 {MergeLists procedure, list in reverse order} -body {
+    set ::n 0
+    list [lsort -command {apply {{a b} {
+	incr ::n
+	expr {$a - $b}
+    }}} {10 9 8 7 6 5 4 3 2 1}] $::n
+} -result {{1 2 3 4 5 6 7 8 9 10} 9}
+test cmdIL-2.4 {MergeLists procedure, sorted list, -decreasing} -body {
+    set ::n 0
+    list [lsort -decreasing -command {apply {{a b} {
+	incr ::n
+	expr {$a - $b}
+    }}} {1 2 3 4 5 6 7 8 9 10}] $::n
+} -result {{10 9 8 7 6 5 4 3 2 1} 9}
+test cmdIL-2.5 {MergeLists procedure, reverse order with equal keys} {
+    lsort -index 0 {{3 a} {2 b} {2 c} {1 d}}
+} {{1 d} {2 b} {2 c} {3 a}}
+test cmdIL-2.6 {MergeLists procedure, sorted with equal keys, -decreasing} {
+    lsort -decreasing -index 0 {{1 a} {1 b} {2 c} {2 d}}
+} {{2 c} {2 d} {1 a} {1 b}}
+test cmdIL-2.7 {MergeLists procedure, sorted parts} {
+    list [lsort -integer {1 4 7 10 2 5 8 11 3 6 9 12}] \
+	[lsort -indices -integer {3 1 2 3 1 2}]
+} {{1 2 3 4 5 6 7 8 9 10 11 12} {1 4 2 5 0 3}}
+test cmdIL-2.8 {MergeLists procedure, runs and -unique} {
+    list [lsort -unique -indices -integer {1 1 2 2 3 3}] \
+	[lsort -unique -indices -integer {3 1 2 3 1 2}] \
+	[lsort -unique -indices {c c b b a a}]
+} {{1 3 5} {4 5 3} {5 3 1}}
+test cmdIL-2.9 {MergeLists procedure, runs, stability, and -unique} -setup {
+    set result {}
+    set r 1435753299
+    proc rand {} {
+	global r
+	set r [expr {(16807 * $r) % (0x7FFFFFFF)}]
+    }
+} -body {
+    for {set i 0} {$i < 300} {incr i 7} {
+	foreach kind {random nearly reversed parts} {
+	    set x {}
+	    for {set j 0} {$j < $i} {incr j} {
+		switch $kind {
+		    random {
+			set k [expr {[rand] % 20}]
+		    }
+		    nearly {
+			set k [expr {[rand] % 10 ? $j / 3 : [rand] % 100}]
+		    }
+		    reversed {
+			set k [expr {($i - $j) / 3}]
+		    }
+		    parts {
+			set k [expr {$j % 37}]
+		    }
+		}
+		lappend x [list $k $j]
+		set last($k) [list $k $j]
+	    }
+	    set y [lsort -integer -index 0 $x]
+	    if {[llength $y] != $i} {
+		append result "$kind $i: wrong length\n"
+	    }
+	    set old {-1 -1}
+	    foreach el $y {
+		lassign $old ok oj
+		lassign $el k j
+		if {$k < $ok || ($k == $ok && $j <= $oj)} {
+		    append result "$kind $i: {$el} after {$old}\n"
+		    break
+		}
+		set old $el
+	    }
+	    set want {}
+	    foreach k [lsort -integer [array names last]] {
+		lappend want $last($k)
+	    }
+	    if {[lsort -unique -integer -index 0 $x] ne $want} {
+		append result "$kind $i: wrong -unique result\n"
+	    }
+	    unset -nocomplain last
+	}
+    }
+    string trim $result
+} -cleanup {
+    rename rand ""
+} -result {}
 
 test cmdIL-3.1 {SortCompare procedure, skip comparisons after error} -body {
     set ::x 0
