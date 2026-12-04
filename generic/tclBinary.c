@@ -2686,7 +2686,24 @@ BinaryEncode64(
 	    cursor = Tcl_SetByteArrayLength(resultObj, size);
 	}
 	limit = cursor + size;
-	for (offset = 0; offset < count; offset += 3) {
+	offset = 0;
+	if (maxlen == 0) {
+	    /*
+	     * With no line wrap, each whole group of 3 bytes gives 4
+	     * characters with no checks. The loop below does the last group.
+	     */
+
+	    for (; offset + 3 <= count; offset += 3) {
+		const unsigned char *s = data + offset;
+
+		cursor[0] = B64Digits[s[0] >> 2];
+		cursor[1] = B64Digits[((s[0] & 0x03) << 4) | (s[1] >> 4)];
+		cursor[2] = B64Digits[((s[1] & 0x0F) << 2) | (s[2] >> 6)];
+		cursor[3] = B64Digits[s[2] & 0x3F];
+		cursor += 4;
+	    }
+	}
+	for (; offset < count; offset += 3) {
 	    unsigned char d[3] = {0, 0, 0};
 
 	    for (i = 0; i < 3 && offset + i < count; ++i) {
@@ -3058,6 +3075,42 @@ BinaryDecodeUu(
 /*
  *----------------------------------------------------------------------
  *
+ * B64Value --
+ *
+ *	The value of one base64 character.
+ *
+ * Results:
+ *	The value 0 to 63 of the characters A-Z, a-z, 0-9, +, and /, and -1
+ *	for each other byte, '=' included.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static inline int
+B64Value(
+    unsigned char c)
+{
+    if (c >= 'A' && c <= 'Z') {
+	return c - 'A';
+    }
+    if (c >= 'a' && c <= 'z') {
+	return c - 'a' + 26;
+    }
+    if (c >= '0' && c <= '9') {
+	return c - '0' + 52;
+    }
+    if (c == '+') {
+	return 62;
+    }
+    if (c == '/') {
+	return 63;
+    }
+    return -1;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * BinaryDecode64 --
  *
  *	Decode a base64 encoded string.
@@ -3119,6 +3172,27 @@ BinaryDecode64(
     begin = cursor = Tcl_SetByteArrayLength(resultObj, size);
     while (data < dataend) {
 	unsigned long value = 0;
+
+	/*
+	 * Fast path: a block of four valid characters with no padding gives
+	 * three bytes. Any other block goes through the loop below.
+	 */
+
+	if (!cut && dataend - data >= 4) {
+	    int v0 = B64Value(data[0]), v1 = B64Value(data[1]);
+	    int v2 = B64Value(data[2]), v3 = B64Value(data[3]);
+
+	    if ((v0 | v1 | v2 | v3) >= 0) {
+		value = ((unsigned long) v0 << 18) | ((unsigned long) v1 << 12)
+			| ((unsigned long) v2 << 6) | (unsigned long) v3;
+		cursor[0] = UCHAR((value >> 16) & 0xFF);
+		cursor[1] = UCHAR((value >> 8) & 0xFF);
+		cursor[2] = UCHAR(value & 0xFF);
+		cursor += 3;
+		data += 4;
+		continue;
+	    }
+	}
 
 	/*
 	 * Decode the current block. Each base64 block consists of four input
