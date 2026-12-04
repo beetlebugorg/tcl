@@ -620,6 +620,20 @@ test format-20.1 {Bug 2932421: plain %s caused internalrep change of args} -body
     # Whether or not there is a string rep - we should not care!
     tcl::unsupported::representation $x
 } -match glob -result {value is a dict *}
+
+test format-21.1 {short floating-point results with flags and width} {
+    format "%5.2f|%-8.3e|%+g|%010.4f|%#.0f|% .1E" \
+	    3.14159 -2.5e-7 100000.0 -3.5 7.0 12345.678
+} { 3.14|-2.500e-07|+100000|-0003.5000|7.| 1.2E+04}
+test format-21.2 {long floating-point results} {
+    list [string length [format %.30f 1e300]] \
+	    [string length [format %400.2f 1.5]] \
+	    [string length [format %-700.1f 2.0]] \
+	    [string trim [format %400.2f 1.5]]
+} {332 400 700 1.50}
+test format-21.3 {floating-point results with position specifiers} {
+    format {%2$.1f %1$.2f} 1.25 2.5
+} {2.5 1.25}
 
 # cleanup
 catch {unset a}

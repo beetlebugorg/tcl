@@ -2491,8 +2491,10 @@ Tcl_AppendFormatToObj(
 	case 'G': {
 #define MAX_FLOAT_SIZE 320
 	    char spec[2*TCL_INTEGER_SPACE + 9], *p = spec;
+	    char buf[MAX_FLOAT_SIZE];
 	    double d;
 	    int length = MAX_FLOAT_SIZE;
+	    int bufLength = -1;
 	    char *bytes;
 
 	    if (Tcl_GetDoubleFromObj(interp, segment, &d) != TCL_OK) {
@@ -2537,14 +2539,14 @@ Tcl_AppendFormatToObj(
 		*p++ = '+';
 	    }
 	    if (width) {
-		p += snprintf(p, TCL_INTEGER_SPACE, "%" TCL_LL_MODIFIER "d", width);
+		p += TclFormatInt(p, width);
 		if (width > length) {
 		    length = (int)width;
 		}
 	    }
 	    if (gotPrecision) {
 		*p++ = '.';
-		p += snprintf(p, TCL_INTEGER_SPACE, "%" TCL_LL_MODIFIER "d", precision);
+		p += TclFormatInt(p, precision);
 		if (precision > INT_MAX - length) {
 		    msg = overflow;
 		    errCode = "OVERFLOW";
@@ -2559,6 +2561,28 @@ Tcl_AppendFormatToObj(
 
 	    *p++ = (char) ch;
 	    *p = '\0';
+
+	    /*
+	     * Most results are short. Format them into a buffer on the stack and
+	     * append them directly, with no segment object and no allocation.
+	     * The width is in the spec, so the result needs no more padding. A
+	     * result that does not fit takes the general path below.
+	     */
+
+	    if ((ch != 'A') && (length < 2 * MAX_FLOAT_SIZE)) {
+		bufLength = TclFormatDouble(buf, sizeof(buf), spec, d);
+	    }
+	    if ((bufLength >= 0) && (bufLength < (int) sizeof(buf))) {
+		if (bufLength > limit) {
+		    msg = overflow;
+		    errCode = "OVERFLOW";
+		    goto errorMsg;
+		}
+		Tcl_AppendToObj(appendObj, buf, bufLength);
+		limit -= bufLength;
+		objIndex += gotSequential;
+		continue;
+	    }
 
 	    TclNewObj(segment);
 	    allocSegment = 1;
