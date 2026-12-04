@@ -864,6 +864,26 @@ TclpFinalizeCondition(
 #ifdef USE_THREAD_ALLOC
 static pthread_key_t key;
 
+/*
+ * Each Tcl_Obj allocation and free gets the cache of the thread. Keep a copy
+ * of the cache pointer in a thread-local variable where the compiler has
+ * one, so that the lookup is one load and not a call to
+ * pthread_getspecific(). The key stays the fallback. Define
+ * TCL_NO_THREAD_LOCAL to always use the key.
+ */
+
+#ifndef TCL_NO_THREAD_LOCAL
+#   if defined(__GNUC__) || defined(__clang__)
+#	define ALLOC_CACHE_TLS __thread
+#   elif defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
+#	define ALLOC_CACHE_TLS _Thread_local
+#   endif
+#endif
+
+#ifdef ALLOC_CACHE_TLS
+static ALLOC_CACHE_TLS void *allocCachePtr = NULL;
+#endif
+
 typedef struct {
     Tcl_Mutex tlock;
     PMutex plock;
@@ -916,6 +936,9 @@ TclpFreeAllocCache(
 
 	TclFreeAllocCache(ptr);
 	pthread_setspecific(key, NULL);
+#ifdef ALLOC_CACHE_TLS
+	allocCachePtr = NULL;
+#endif
     } else {
 	/*
 	 * Called by TclFinalizeThreadAlloc() during the process
@@ -929,7 +952,11 @@ TclpFreeAllocCache(
 void *
 TclpGetAllocCache(void)
 {
+#ifdef ALLOC_CACHE_TLS
+    return allocCachePtr;
+#else
     return pthread_getspecific(key);
+#endif
 }
 
 void
@@ -937,6 +964,9 @@ TclpSetAllocCache(
     void *arg)
 {
     pthread_setspecific(key, arg);
+#ifdef ALLOC_CACHE_TLS
+    allocCachePtr = arg;
+#endif
 }
 #endif /* USE_THREAD_ALLOC */
 
